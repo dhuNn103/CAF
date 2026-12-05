@@ -503,6 +503,111 @@ class EmailService {
     }
   }
 
+  async sendReservationStatusToCustomer(reservation, newStatus) {
+    if (!reservation) return { sent: false, reason: 'missing_reservation' };
+    const recipient = String(reservation.email || '').trim();
+    if (!recipient) return { sent: false, reason: 'missing_recipient' };
+
+    if (newStatus !== 'confirmed' && newStatus !== 'cancelled') {
+      return { sent: false, reason: 'ignored_status' };
+    }
+
+    const smtp = this.getSmtpConfig();
+    const hasResend = !!(process.env.RESEND_API_KEY || '').trim();
+    if (!hasResend && (!smtp.enabled || !smtp.user || !smtp.pass)) {
+      logger.warn(`[EmailService] Chưa gửi được email trạng thái (${newStatus}) cho đơn ${reservation.id}: SMTP/API chưa cấu hình.`);
+      return { sent: false, reason: 'smtp_not_configured' };
+    }
+
+    const s = db.state || {};
+    const cfg = s.cfg || {};
+    const restaurantName = cfg.name || 'Hương Vị Việt';
+    const phone = cfg.phone || '0333 838 386';
+    const address = cfg.addr || 'Hà Nội';
+    const isConfirmed = newStatus === 'confirmed';
+
+    const safe = {
+      restaurantName: escapeHtml(restaurantName),
+      phone: escapeHtml(phone),
+      address: escapeHtml(address),
+      id: escapeHtml(reservation.id),
+      name: escapeHtml(reservation.name),
+      guests: escapeHtml(reservation.guests),
+      date: escapeHtml(this.formatDMY(reservation.date)),
+      time: escapeHtml(reservation.time),
+      space: escapeHtml(reservation.space || 'Bàn tiêu chuẩn'),
+      tableName: escapeHtml(reservation.tableName || 'Sẽ được nhà hàng sắp xếp'),
+      cancelReason: escapeHtml(reservation.cancelReason || 'Nhà hàng hiện không thể phục vụ vào khung giờ này')
+    };
+
+    const subject = isConfirmed
+      ? `✅ [${restaurantName}] Xác nhận đặt bàn thành công - Mã ${reservation.id}`
+      : `❌ [${restaurantName}] Thông báo hủy đặt bàn - Mã ${reservation.id}`;
+
+    const text = isConfirmed
+      ? `Xin chào ${reservation.name},\n\nYêu cầu đặt bàn của bạn tại ${restaurantName} đã được XÁC NHẬN THÀNH CÔNG.\n- Mã đặt bàn: ${reservation.id}\n- Thời gian: ${reservation.time} ngày ${this.formatDMY(reservation.date)}\n- Số khách: ${reservation.guests} người\n- Khu vực / Bàn: ${reservation.space || 'Bàn tiêu chuẩn'} (${reservation.tableName || 'Nhà hàng sắp xếp'})\n\nHẹn gặp quý khách tại ${address}. Hotline hỗ trợ: ${phone}.`
+      : `Xin chào ${reservation.name},\n\nRất tiếc, yêu cầu đặt bàn mã ${reservation.id} (${reservation.time} ngày ${this.formatDMY(reservation.date)}) tại ${restaurantName} đã bị HỦY.\n- Lý do: ${reservation.cancelReason || 'Không thể sắp xếp bàn phù hợp'}\n\nQuý khách vui lòng đặt lại khung giờ khác hoặc liên hệ Hotline ${phone} để được hỗ trợ.`;
+
+    const headerBg = isConfirmed ? '#1b382b' : '#7f1d1d';
+    const badgeBg = isConfirmed ? '#dcfce7' : '#fee2e2';
+    const badgeColor = isConfirmed ? '#166534' : '#991b1b';
+    const headingText = isConfirmed ? 'Đặt Bàn Đã Được Xác Nhận Thành Công' : 'Thông Báo Hủy Đặt Bàn';
+
+    const detailBlock = isConfirmed
+      ? `
+        <p>Xin chào <strong>${safe.name}</strong>,</p>
+        <p>Quản trị viên nhà hàng đã duyệt và xác nhận giữ bàn cho quý khách với thông tin chi tiết sau:</p>
+        <div style="padding:14px;border:1px dashed #86a995;border-radius:10px;background:#f5faf6;text-align:center;margin:16px 0">
+          <div style="font-size:12px;color:#64748b">MÃ ĐẶT BÀN</div>
+          <div style="font-size:24px;font-weight:700;color:#166534;letter-spacing:1px">${safe.id}</div>
+        </div>
+        <table style="width:100%;border-collapse:collapse;font-size:14px">
+          <tr><td style="padding:7px 0;color:#64748b">Ngày & Giờ</td><td style="padding:7px 0;text-align:right"><strong>${safe.time} - ${safe.date}</strong></td></tr>
+          <tr><td style="padding:7px 0;color:#64748b">Số khách</td><td style="padding:7px 0;text-align:right"><strong>${safe.guests} khách</strong></td></tr>
+          <tr><td style="padding:7px 0;color:#64748b">Khu vực</td><td style="padding:7px 0;text-align:right"><strong>${safe.space}</strong></td></tr>
+          <tr><td style="padding:7px 0;color:#64748b">Bàn phục vụ</td><td style="padding:7px 0;text-align:right"><strong>${safe.tableName}</strong></td></tr>
+        </table>
+      `
+      : `
+        <p>Xin chào <strong>${safe.name}</strong>,</p>
+        <p>Nhà hàng xin thông báo đơn đặt bàn mã <strong>${safe.id}</strong> của quý khách (lúc <strong>${safe.time}</strong> ngày <strong>${safe.date}</strong>) đã được chuyển sang trạng thái <strong>Đã hủy</strong>.</p>
+        <div style="padding:14px 16px;border-left:4px solid #dc2626;background:#fef2f2;border-radius:6px;margin:16px 0;color:#7f1d1d;font-size:14px">
+          <strong>Lý do hủy:</strong> ${safe.cancelReason}
+        </div>
+        <p style="font-size:14px;color:#4b5563">Nếu quý khách cần đặt lại vào khung giờ khác, vui lòng truy cập website hoặc gọi trực tiếp Hotline <strong>${safe.phone}</strong>.</p>
+      `;
+
+    const html = `
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"></head>
+<body style="margin:0;padding:24px;background:#f4f6f8;font-family:Arial,sans-serif;color:#1f2937">
+  <div style="max-width:580px;margin:0 auto;background:#fff;border:1px solid #e5e7eb;border-radius:14px;overflow:hidden">
+    <div style="padding:24px;background:${headerBg};color:#fff">
+      <div style="font-size:13px;opacity:.85">${safe.restaurantName}</div>
+      <h2 style="margin:8px 0 0;font-size:21px">${headingText}</h2>
+    </div>
+    <div style="padding:24px">
+      <div style="display:inline-block;padding:5px 12px;border-radius:20px;background:${badgeBg};color:${badgeColor};font-size:12px;font-weight:700;margin-bottom:12px">
+        ${isConfirmed ? 'ĐÃ XÁC NHẬN' : 'ĐÃ HỦY'}
+      </div>
+      ${detailBlock}
+      <div style="margin-top:22px;padding-top:16px;border-top:1px solid #f1f5f9;font-size:12px;color:#64748b">
+        📍 ${safe.address} · 📞 Hotline: ${safe.phone}
+      </div>
+    </div>
+  </div>
+</body></html>`.trim();
+
+    try {
+      await this.sendMail(smtp, { to: recipient, subject, text, html });
+      logger.info(`[EmailService] Đã gửi email thông báo trạng thái [${newStatus}] đơn ${reservation.id} tới ${recipient}.`);
+      return { sent: true, recipient };
+    } catch (err) {
+      logger.error(`[EmailService] Gửi email trạng thái [${newStatus}] đơn ${reservation.id} thất bại: ${err.message}`);
+      return { sent: false, error: err.message };
+    }
+  }
+
   async sendReservationAlertToAdmin(reservation) {
     if (!reservation) return;
     const s = db.state || {};

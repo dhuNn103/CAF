@@ -108,15 +108,7 @@ class ReservationService {
   }
 
   /**
-   * Tính toán chính sách tiền cọc đặt bàn:
-   * - 1–4 khách: ko cần cọc (level: 'none')
-   * - 5–8 khách: không cần cọc hoặc tùy thời điểm (level: 'flexible')
-   * - 9–15 khách: Có thể yêu cầu cọc (level: 'recommended')
-   * - Trên 15 khách: Nên yêu cầu cọc (level: 'required')
-   * - Phòng VIP riêng: Có thể yêu cầu cọc (level: 'recommended')
-   * - Dịp lễ, Tết: Nên yêu cầu cọc (level: 'required')
-   * - Đặt tiệc, sự kiện: Nên yêu cầu cọc (level: 'required')
-   * - Mức cọc: khoản cố định (amountFixed) HOẶC phần trăm giá trị dự kiến của bữa ăn (amountPercent)
+   * Tính toán chính sách tiền cọc đặt bàn
    */
   calculateDepositPolicy(params = {}) {
     const guests = Math.max(1, Math.floor(Number(params.guests)) || 2);
@@ -124,10 +116,9 @@ class ReservationService {
     const date = String(params.date || '').trim();
     const rawNote = String(params.note || '').toLowerCase();
 
-    // Kiểm tra Lễ Tết qua cờ, ghi chú hoặc ngày dương lịch phổ biến
     let isHoliday = !!params.isHoliday;
     if (!isHoliday && date) {
-      const md = date.slice(5); // 'MM-DD'
+      const md = date.slice(5);
       const holidayDates = ['01-01', '02-14', '03-08', '04-30', '05-01', '09-02', '09-03', '10-20', '12-24', '12-25', '12-31'];
       if (holidayDates.includes(md)) isHoliday = true;
     }
@@ -138,7 +129,6 @@ class ReservationService {
     const isEvent = /tiệc|sự kiện|event|liên hoan|sinh nhật|kỷ niệm/i.test(space) || /tiệc|sự kiện|event/i.test(rawNote);
     const isVip = /vip|phòng riêng|riêng/i.test(space);
 
-    // 1. Đặt tiệc, sự kiện
     if (isEvent) {
       return {
         level: 'required',
@@ -155,7 +145,6 @@ class ReservationService {
       };
     }
 
-    // 2. Dịp Lễ, Tết
     if (isHoliday) {
       return {
         level: 'required',
@@ -172,7 +161,6 @@ class ReservationService {
       };
     }
 
-    // 3. Trên 15 khách
     if (guests > 15) {
       return {
         level: 'required',
@@ -189,7 +177,6 @@ class ReservationService {
       };
     }
 
-    // 4. Phòng VIP riêng
     if (isVip) {
       return {
         level: 'recommended',
@@ -206,7 +193,6 @@ class ReservationService {
       };
     }
 
-    // 5. Nhóm 9 - 15 khách
     if (guests >= 9 && guests <= 15) {
       return {
         level: 'recommended',
@@ -223,7 +209,6 @@ class ReservationService {
       };
     }
 
-    // 6. Nhóm 5 - 8 khách
     if (guests >= 5 && guests <= 8) {
       return {
         level: 'flexible',
@@ -240,7 +225,6 @@ class ReservationService {
       };
     }
 
-    // 7. Nhóm 1 - 4 khách
     return {
       level: 'none',
       code: 'none',
@@ -261,7 +245,6 @@ class ReservationService {
     const now = Date.now();
     const lastTime = this.rateLimits.get('res_' + clientIp) || 0;
 
-    // 3-second debounce per IP to prevent spamming
     if (now - lastTime < 3000) {
       return {
         status: 429,
@@ -280,13 +263,13 @@ class ReservationService {
 
     const name = String(body.name || '').trim();
     const phone = String(body.phone || '').trim();
+    const email = String(body.email || '').trim().toLowerCase();
     const guests = Math.floor(Number(body.guests)) || 2;
     const date = String(body.date || '').trim();
     const time = String(body.time || '').trim();
     const space = String(body.space || 'Bàn chung').trim();
     const note = String(body.note || '').trim().slice(0, 300);
 
-    // Validations
     if (!name || name.length < 2 || name.length > 60) {
       return {
         status: 400,
@@ -298,6 +281,13 @@ class ReservationService {
       return {
         status: 400,
         data: { error: 'Quý khách vui lòng nhập Số điện thoại hợp lệ (9 - 15 chữ số).' }
+      };
+    }
+
+    if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+      return {
+        status: 400,
+        data: { error: 'Địa chỉ email chưa hợp lệ.' }
       };
     }
 
@@ -322,7 +312,6 @@ class ReservationService {
       };
     }
 
-    // Unique Sequence ID
     if (!Array.isArray(s.reservations)) {
       s.reservations = [];
     }
@@ -335,6 +324,7 @@ class ReservationService {
       id: resId,
       name,
       phone,
+      email,
       guests,
       date,
       time,
@@ -342,7 +332,7 @@ class ReservationService {
       note,
       isHoliday,
       depositPolicy,
-      status: 'pending', // pending, confirmed, seated, completed, cancelled
+      status: 'pending',
       tableId: null,
       tableName: null,
       deposit: Math.max(0, Math.floor(Number(body.deposit) || 0)),
@@ -353,24 +343,21 @@ class ReservationService {
 
     s.reservations.unshift(reservation);
 
-    // Keep up to 500 most recent reservations
     if (s.reservations.length > 500) {
       s.reservations = s.reservations.slice(0, 500);
     }
 
-    // Audit log
     if (!Array.isArray(s.log)) s.log = [];
     s.log.push({
       t: now,
       by: 'Khách (Trang chủ)',
       a: 'Khách đặt bàn',
-      d: `Mã ${resId}: ${name} (${phone}) - ${guests} người - ${space} - ${time} ngày ${dateFormatted}${note ? ` (Ghi chú: ${note})` : ''}`
+      d: `Mã ${resId}: ${name} (${phone}${email ? ', ' + email : ''}) - ${guests} người - ${space} - ${time} ngày ${dateFormatted}${note ? ` (Ghi chú: ${note})` : ''}`
     });
 
     db.bump();
     logger.info(`Đặt bàn mới ${resId}: ${name} - ${phone} (${guests} khách lúc ${time} ${date})`);
 
-    // Asynchronously dispatch email notification to Admin
     Promise.resolve(emailService.sendReservationAlertToAdmin(reservation)).catch(err => {
       logger.error(`[Reservation] Gửi email thông báo thất bại: ${err.message}`);
     });
@@ -387,8 +374,6 @@ class ReservationService {
   }
 
   // Create a fully confirmed booking from the public website chatbot.
-  // The same state array and persistence adapter used by the existing booking
-  // form/admin pages are authoritative; this method does not create a side DB.
   createChatbotReservation(clientIp, body = {}) {
     const now = Date.now();
     const s = db.state;
@@ -479,8 +464,6 @@ class ReservationService {
     const capacityCompatibleTables = availability.data.tables.filter(table => {
       if (!table.isAvailable || !table.isMatchSpace) return false;
       const source = (s.tables || []).find(candidate => Number(candidate.id) === Number(table.id));
-      // Capacity is enforced when configured on a table. Existing records do
-      // not contain capacity, so their historical behavior is preserved.
       const capacity = Number(source && (source.capacity || source.seats || source.maxGuests));
       return !Number.isFinite(capacity) || capacity <= 0 || capacity >= guests;
     });
@@ -492,7 +475,6 @@ class ReservationService {
       };
     }
 
-    // Recheck the selected table immediately before state mutation.
     const selectedTable = capacityCompatibleTables[0];
     const conflict = this.findTableReservationConflict(selectedTable.id, date, time);
     if (conflict) {
@@ -538,6 +520,13 @@ class ReservationService {
     db.bump();
     logger.info(`Chatbot xác nhận đặt bàn ${resId}: ${name} - ${guests} khách - ${time} ${date} - ${selectedTable.name}`);
 
+    Promise.resolve(emailService.sendReservationConfirmationToCustomer(reservation)).catch(err => {
+      logger.error(`[Reservation] Gửi email xác nhận chatbot thất bại: ${err.message}`);
+    });
+    Promise.resolve(emailService.sendReservationAlertToAdmin(reservation)).catch(err => {
+      logger.error(`[Reservation] Gửi email báo Admin từ chatbot thất bại: ${err.message}`);
+    });
+
     return {
       status: 200,
       data: {
@@ -558,6 +547,7 @@ class ReservationService {
 
     const name = String(body.name || '').trim();
     const phone = String(body.phone || '').trim();
+    const email = String(body.email || '').trim().toLowerCase();
     const guests = Math.floor(Number(body.guests)) || 2;
     const date = String(body.date || this.formatYMD()).trim();
     const time = String(body.time || '18:00').trim();
@@ -579,7 +569,6 @@ class ReservationService {
       return { status: 400, data: { error: 'Số lượng khách phải từ 1 đến 200 người.' } };
     }
 
-    // Validate table assignment before mutating sequence/state to prevent double-booking.
     if (!Array.isArray(s.reservations)) s.reservations = [];
 
     const dateFormatted = this.formatDMY(date);
@@ -620,6 +609,7 @@ class ReservationService {
       id: resId,
       name,
       phone,
+      email,
       guests,
       date,
       time,
@@ -642,7 +632,6 @@ class ReservationService {
     if (s.reservations.length > 500) {
       s.reservations = s.reservations.slice(0, 500);
     }
-    // Recompute physical occupancy from orders + seated reservations.
     if (status === 'seated' && date === this.formatYMD() && assignedTableId) {
       this.syncTableOccupancy(assignedTableId);
     }
@@ -657,6 +646,12 @@ class ReservationService {
 
     db.bump();
     logger.info(`Admin ${user.u} tạo đặt bàn ${resId}: ${name} (${guests} khách lúc ${time} ${date})`);
+
+    if (status === 'confirmed' && email) {
+      Promise.resolve(emailService.sendReservationStatusToCustomer(reservation, 'confirmed')).catch(err => {
+        logger.error(`[Reservation] Gửi email xác nhận đơn Admin ${resId} thất bại: ${err.message}`);
+      });
+    }
 
     return {
       status: 200,
@@ -674,7 +669,6 @@ class ReservationService {
     const s = db.state || {};
     let list = Array.isArray(s.reservations) ? [...s.reservations] : [];
 
-    // Helper to get param from URLSearchParams or plain object
     const getParam = k => (query && typeof query.get === 'function' ? query.get(k) : query?.[k]) || '';
 
     const status = getParam('status');
@@ -687,7 +681,6 @@ class ReservationService {
     const page = Math.max(1, parseInt(getParam('page'), 10) || 1);
     const limit = Math.max(1, Math.min(100, parseInt(getParam('limit'), 10) || 20));
 
-    // Summary counters (before filtering by status)
     const summary = {
       total: list.length,
       pending: list.filter(r => r.status === 'pending').length,
@@ -703,13 +696,11 @@ class ReservationService {
       .filter(r => r.date === todayStr && r.status !== 'cancelled')
       .reduce((acc, r) => acc + (Number(r.guests) || 0), 0);
 
-    // 1. Filter by Status
     if (status && status !== 'all') {
       const statuses = status.split(',').map(x => x.trim().toLowerCase());
       list = list.filter(r => statuses.includes(String(r.status || '').toLowerCase()));
     }
 
-    // 2. Filter by Date / Quick dates
     if (date) {
       if (date === 'today') {
         list = list.filter(r => r.date === todayStr);
@@ -725,7 +716,6 @@ class ReservationService {
       }
     }
 
-    // 3. Filter by Date Range
     if (fromDate) {
       list = list.filter(r => r.date >= fromDate);
     }
@@ -733,13 +723,11 @@ class ReservationService {
       list = list.filter(r => r.date <= toDate);
     }
 
-    // 4. Filter by Table
     if (tableId) {
       const tid = Number(tableId);
       list = list.filter(r => Number(r.tableId) === tid);
     }
 
-    // 5. Filter by Search Query
     if (search) {
       list = list.filter(r =>
         (r.name && r.name.toLowerCase().includes(search)) ||
@@ -751,7 +739,6 @@ class ReservationService {
       );
     }
 
-    // 6. Sorting
     list.sort((a, b) => {
       if (sort === 'time_asc') {
         const dateCmp = String(a.date || '').localeCompare(String(b.date || ''));
@@ -769,7 +756,6 @@ class ReservationService {
       if (sort === 'created_asc') {
         return (a.createdAt || 0) - (b.createdAt || 0);
       }
-      // default: created_desc
       return (b.createdAt || 0) - (a.createdAt || 0);
     });
 
@@ -801,7 +787,6 @@ class ReservationService {
       return { status: 404, data: { error: 'Không tìm thấy đặt bàn mã ' + id } };
     }
 
-    // Fetch customer history by phone number
     const customerHistory = reservations
       .filter(r => r.phone === item.phone && r.id !== item.id)
       .map(r => ({
@@ -842,7 +827,6 @@ class ReservationService {
     const oldTableId = item.tableId;
     const oldDate = item.date;
 
-    // Resolve the proposed schedule/table without mutating the current reservation.
     const nextStatus = body.status && validStatuses.includes(body.status) ? body.status : oldStatus;
     const nextDate = body.date !== undefined && body.date ? String(body.date).trim() : item.date;
     const nextTime = body.time !== undefined && body.time ? String(body.time).trim() : item.time;
@@ -894,6 +878,10 @@ class ReservationService {
       if (/^[0-9+() -]{9,15}$/.test(phone)) item.phone = phone;
     }
 
+    if (body.email !== undefined) {
+      item.email = String(body.email || '').trim().toLowerCase();
+    }
+
     if (body.guests !== undefined) {
       const g = Math.floor(Number(body.guests));
       if (g >= 1 && g <= 200) item.guests = g;
@@ -919,7 +907,6 @@ class ReservationService {
       item.cancelReason = String(body.cancelReason).slice(0, 200);
     }
 
-    // Table assignment
     if (body.tableId !== undefined) {
       const tid = Number(body.tableId);
       if (tid > 0) {
@@ -934,15 +921,11 @@ class ReservationService {
       }
     }
 
-    // Only today's seated reservations make a table physically busy.
     if (item.status === 'seated' && item.date === this.formatYMD() && item.tableId) {
       const table = (s.tables || []).find(t => Number(t.id) === Number(item.tableId));
       if (table) table.st = 'busy';
     }
 
-    // Recompute the old table whenever this reservation stops occupying it:
-    // moved to another table, moved off today, or no longer marked as seated.
-    // This also handles seated -> confirmed and seated -> future-date updates.
     const oldReservationOccupiedTable = Boolean(oldTableId) && oldStatus === 'seated' && oldDate === this.formatYMD();
     const stillOccupiesOldTable = item.status === 'seated' &&
       item.date === this.formatYMD() && Number(item.tableId) === Number(oldTableId);
@@ -962,7 +945,6 @@ class ReservationService {
       item.isHoliday = !!body.isHoliday;
     }
 
-    // Re-evaluate deposit policy on updates
     item.depositPolicy = this.calculateDepositPolicy({
       guests: item.guests,
       space: item.space,
@@ -984,6 +966,13 @@ class ReservationService {
 
     db.bump();
     logger.info(`Cập nhật đặt bàn ${id} bởi ${user.u}: status=${item.status}, table=${item.tableId}`);
+
+    // Gửi email thông báo cho khách khi Admin chuyển trạng thái sang Xác nhận hoặc Hủy bàn
+    if (oldStatus !== item.status && (item.status === 'confirmed' || item.status === 'cancelled') && item.email) {
+      Promise.resolve(emailService.sendReservationStatusToCustomer(item, item.status)).catch(err => {
+        logger.error(`[Reservation] Gửi email trạng thái (${item.status}) cho đơn ${id} thất bại: ${err.message}`);
+      });
+    }
 
     return {
       status: 200,
@@ -1059,7 +1048,6 @@ class ReservationService {
       spacesBreakdown: {}
     };
 
-    // Initialize upcoming 7 days
     for (let i = 0; i < 7; i++) {
       const d = new Date();
       d.setDate(d.getDate() + i);
@@ -1068,7 +1056,6 @@ class ReservationService {
     }
 
     list.forEach(r => {
-      // Today breakdown
       if (r.date === todayStr) {
         stats.today.total++;
         if (r.status !== 'cancelled') {
@@ -1078,17 +1065,14 @@ class ReservationService {
           stats.today[r.status]++;
         }
 
-        // Hourly breakdown
         const hour = (r.time || '').split(':')[0] || 'Khác';
         stats.hourlyBreakdownToday[hour] = (stats.hourlyBreakdownToday[hour] || 0) + 1;
       }
 
-      // Next 7 days
       if (stats.upcoming7Days[r.date] !== undefined && r.status !== 'cancelled') {
         stats.upcoming7Days[r.date]++;
       }
 
-      // Space breakdown
       const sp = r.space || 'Bàn chung';
       stats.spacesBreakdown[sp] = (stats.spacesBreakdown[sp] || 0) + 1;
     });
@@ -1099,7 +1083,6 @@ class ReservationService {
     };
   }
 
-  // Helper: Normalize 4 Table Types (standard, vip, outdoor, event)
   normalizeTableType(raw, tableId) {
     const s = String(raw || '').toLowerCase().trim();
     if (s === 'vip' || s.includes('vip') || s.includes('riêng')) return 'vip';
@@ -1139,8 +1122,6 @@ class ReservationService {
       return { status: 400, data: { error: 'Giờ đặt bàn không hợp lệ. Vui lòng nhập theo định dạng HH:mm.' } };
     }
 
-    // A confirmed/seated reservation occupies its table for a time window,
-    // not for the entire calendar day. The 120-minute window is inclusive.
     const activeReservations = (s.reservations || []).filter(reservation => {
       if (!reservation || reservation.date !== dateStr ||
           !['confirmed', 'seated'].includes(reservation.status) || !reservation.tableId) return false;
@@ -1159,8 +1140,6 @@ class ReservationService {
       const isBooked = Boolean(bookedInfo);
       const tableType = t.type ? this.normalizeTableType(t.type, t.id) : this.normalizeTableType(t.name, t.id);
       const tableTypeName = this.getTableTypeName(tableType);
-      // Current physical occupancy matters for today; a busy table may still be
-      // reserved for a future date once its current order/session has ended.
       const isCurrentlyBusy = dateStr === today && t.st !== 'free';
       const isAvailable = !isBooked && !isCurrentlyBusy;
       const isMatchSpace = !targetType || tableType === targetType;
@@ -1208,6 +1187,7 @@ class ReservationService {
       'Mã đặt bàn',
       'Khách hàng',
       'Số điện thoại',
+      'Email',
       'Số khách',
       'Ngày đến',
       'Giờ đến',
@@ -1234,6 +1214,7 @@ class ReservationService {
       csvCell(r.id || ''),
       csvCell(r.name || ''),
       csvCell(r.phone || ''),
+      csvCell(r.email || ''),
       csvCell(r.guests || 0),
       csvCell(r.date || ''),
       csvCell(r.time || ''),
@@ -1242,7 +1223,7 @@ class ReservationService {
       csvCell(r.depositPolicy ? r.depositPolicy.label : 'Chưa xác định'),
       csvCell(r.deposit || 0),
       csvCell(statusMap[r.status] || r.status || ''),
-      csvCell(r.source === 'admin' ? 'Nội bộ/Gọi điện' : 'Website'),
+      csvCell(r.source === 'admin' ? 'Nội bộ/Gọi điện' : (r.source === 'chatbot' ? 'Chatbot AI' : 'Website')),
       csvCell(r.note || ''),
       csvCell(r.staffNote || ''),
       csvCell(new Date(r.createdAt || Date.now()).toLocaleString('vi-VN'))
