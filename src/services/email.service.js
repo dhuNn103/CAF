@@ -8,15 +8,12 @@ function escapeHtml(value) {
     '&': '&amp;',
     '<': '&lt;',
     '>': '&gt;',
-    '\"': '&quot;',
+    '"': '&quot;',
     "'": '&#39;'
   })[character]);
 }
 
 class EmailService {
-  /**
-   * Format timestamp to Vietnam datetime string (DD/MM/YYYY HH:mm:ss)
-   */
   formatDateTime(timestamp) {
     const d = new Date(timestamp || Date.now());
     const pad = n => String(n).padStart(2, '0');
@@ -38,9 +35,6 @@ class EmailService {
     return String(dateStr);
   }
 
-  /**
-   * Parse email address from string, e.g. "Name <email@dom.com>" -> "email@dom.com"
-   */
   extractEmail(str) {
     if (!str) return '';
     const match = String(str).match(/<([^>]+)>/);
@@ -48,9 +42,6 @@ class EmailService {
     return String(str).trim();
   }
 
-  /**
-   * Get effective SMTP config from current database state
-   */
   getSmtpConfig() {
     const s = db.state || {};
     const cfg = s.cfg || {};
@@ -73,9 +64,48 @@ class EmailService {
   }
 
   /**
-   * Send an email via native SMTP over direct TLS (port 465) or STARTTLS (port 587/25)
+   * Gửi email qua Resend HTTPS API (cổng 443 - không bị Render chặn cổng SMTP)
+   * hoặc fallback về native SMTP khi chạy ở môi trường hỗ trợ.
    */
-  sendMail(smtpConfig, mailOptions) {
+  async sendMail(smtpConfig, mailOptions) {
+    const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
+    const fromName = smtpConfig.fromName || 'Hương Vị Việt';
+    const rawTo = Array.isArray(mailOptions.to) ? mailOptions.to : [mailOptions.to];
+    const rcptAddresses = rawTo.map(t => this.extractEmail(t)).filter(Boolean);
+
+    if (!rcptAddresses.length) {
+      throw new Error('Chưa có địa chỉ người nhận (To).');
+    }
+
+    if (resendApiKey) {
+      const customDomainSender = (process.env.RESEND_FROM || '').trim();
+      const senderHeader = customDomainSender
+        ? `${fromName.replace(/"/g, '')} <${this.extractEmail(customDomainSender)}>`
+        : `${fromName.replace(/"/g, '')} <onboarding@resend.dev>`;
+
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          from: senderHeader,
+          to: rcptAddresses,
+          subject: mailOptions.subject || 'Thông báo từ hệ thống',
+          html: mailOptions.html || `<p>${escapeHtml(mailOptions.text || '')}</p>`,
+          text: mailOptions.text || ''
+        })
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(`Resend API (${response.status}): ${data.message || response.statusText}`);
+      }
+      return { success: true, message: 'Đã gửi email thành công qua Resend API (HTTPS 443).' };
+    }
+
+    // Fallback native SMTP
     return new Promise((resolve, reject) => {
       const host = smtpConfig.host || 'smtp.gmail.com';
       const port = parseInt(smtpConfig.port, 10) || 465;
@@ -84,21 +114,12 @@ class EmailService {
 
       const user = smtpConfig.user || '';
       const pass = smtpConfig.pass || '';
-      const fromName = smtpConfig.fromName || 'Hương Vị Việt';
       const fromAddress = this.extractEmail(smtpConfig.from || user);
-
-      const rawTo = Array.isArray(mailOptions.to) ? mailOptions.to : [mailOptions.to];
-      const rcptAddresses = rawTo.map(t => this.extractEmail(t)).filter(Boolean);
-
-      if (!rcptAddresses.length) {
-        return reject(new Error('Chưa có địa chỉ người nhận (To).'));
-      }
 
       const subject = mailOptions.subject || 'Thông báo từ hệ thống';
       const text = mailOptions.text || '';
       const html = mailOptions.html || '';
 
-      // Prepare boundary for MIME
       const boundary = '----=_Part_' + Date.now() + '_' + Math.random().toString(36).substring(2);
       const subjectBase64 = Buffer.from(subject, 'utf8').toString('base64');
       const fromHeader = `"${fromName.replace(/"/g, '')}" <${fromAddress}>`;
@@ -157,7 +178,8 @@ class EmailService {
       function attachListeners(targetSocket) {
         targetSocket.on('data', onData);
         targetSocket.on('error', (err) => {
-          cleanup(new Error(`Lỗi socket SMTP: ${err.message}`));
+          const detail = err.message || err.code || (Array.isArray(err.errors) ? err.errors.map(e => e.message || e.code).join('; ') : String(err));
+          cleanup(new Error(`Lỗi socket SMTP: ${detail}`));
         });
         targetSocket.on('close', () => {
           if (!settled && step !== 'DONE') {
@@ -172,7 +194,7 @@ class EmailService {
 
         const lines = buffer.trimEnd().split('\r\n');
         const lastLine = lines[lines.length - 1];
-        if (!/^\d{3}( |$)/.test(lastLine)) return; // wait for final line of multi-line reply
+        if (!/^\d{3}( |$)/.test(lastLine)) return;
 
         const code = parseInt(lastLine.slice(0, 3), 10);
         const replyText = buffer;
@@ -188,23 +210,21 @@ class EmailService {
         handleStep(code, replyText);
       }
 
-      function handleStep(code, replyText) {
+      function handleStep(code) {
         try {
           switch (step) {
             case 'PLAIN_GREETING':
               if (code === 220) {
                 step = 'PLAIN_EHLO';
-                socket.write(`EHLO localhost\r\n`);
+                socket.write('EHLO localhost\r\n');
               }
               break;
-
             case 'PLAIN_EHLO':
               if (code === 250) {
                 step = 'STARTTLS';
                 socket.write('STARTTLS\r\n');
               }
               break;
-
             case 'STARTTLS':
               if (code === 220) {
                 step = 'TLS_UPGRADED_EHLO';
@@ -218,51 +238,43 @@ class EmailService {
                 }, () => {
                   socket = tlsSocket;
                   attachListeners(tlsSocket);
-                  tlsSocket.write(`EHLO localhost\r\n`);
+                  tlsSocket.write('EHLO localhost\r\n');
                 });
                 tlsSocket.on('error', (err) => {
-                  cleanup(new Error(`Lỗi nâng cấp TLS: ${err.message}`));
+                  cleanup(new Error(`Lỗi nâng cấp TLS: ${err.message || err.code}`));
                 });
               }
               break;
-
             case 'TLS_UPGRADED_EHLO':
             case 'GREETING':
               if (step === 'GREETING' && code === 220) {
                 step = 'EHLO';
-                socket.write(`EHLO localhost\r\n`);
+                socket.write('EHLO localhost\r\n');
               } else if (step === 'TLS_UPGRADED_EHLO' && code === 250) {
                 startAuthOrMail();
               }
               break;
-
             case 'EHLO':
-              if (code === 250) {
-                startAuthOrMail();
-              }
+              if (code === 250) startAuthOrMail();
               break;
-
             case 'AUTH_LOGIN':
               if (code === 334) {
                 step = 'AUTH_USER';
                 socket.write(Buffer.from(user).toString('base64') + '\r\n');
               }
               break;
-
             case 'AUTH_USER':
               if (code === 334) {
                 step = 'AUTH_PASS';
                 socket.write(Buffer.from(pass).toString('base64') + '\r\n');
               }
               break;
-
             case 'AUTH_PASS':
               if (code === 235) {
                 step = 'MAIL_FROM';
                 socket.write(`MAIL FROM:<${fromAddress}>\r\n`);
               }
               break;
-
             case 'MAIL_FROM':
               if (code === 250) {
                 step = 'RCPT_TO';
@@ -270,7 +282,6 @@ class EmailService {
                 socket.write(`RCPT TO:<${rcptAddresses[rcptIndex]}>\r\n`);
               }
               break;
-
             case 'RCPT_TO':
               if (code === 250) {
                 rcptIndex++;
@@ -282,22 +293,17 @@ class EmailService {
                 }
               }
               break;
-
             case 'DATA':
               if (code === 354) {
                 step = 'SEND_BODY';
                 socket.write(messageHeaders.join('\r\n') + '\r\n\r\n' + messageBody + '\r\n.\r\n');
               }
               break;
-
             case 'SEND_BODY':
               if (code === 250) {
                 step = 'DONE';
                 cleanup(null, { success: true, message: 'Đã gửi email thành công.' });
               }
-              break;
-
-            default:
               break;
           }
         } catch (e) {
@@ -315,18 +321,18 @@ class EmailService {
         }
       }
 
-      // Initial socket connection
       try {
         if (isDirectTls) {
           socket = tls.connect({
             host,
             port,
             servername: host,
+            family: 4,
             minVersion: 'TLSv1.2',
             rejectUnauthorized: true
           });
         } else {
-          socket = net.createConnection({ host, port });
+          socket = net.createConnection({ host, port, family: 4 });
         }
         attachListeners(socket);
       } catch (err) {
@@ -335,9 +341,6 @@ class EmailService {
     });
   }
 
-  /**
-   * Send notification to Admin when customer subscribes to newsletter
-   */
   async sendNewsletterAlertToAdmin({ subscriberEmail, time, ip }) {
     const s = db.state || {};
     const cfg = s.cfg || {};
@@ -346,7 +349,6 @@ class EmailService {
     const clientIp = ip || '127.0.0.1';
     const adminEmail = smtp.adminEmail || cfg.email || '';
 
-    // Record an in-app notification in state so Admin sees it immediately in dashboard
     if (!Array.isArray(s.notifications)) s.notifications = [];
     const notif = {
       id: 'NT_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
@@ -360,13 +362,13 @@ class EmailService {
     s.notifications.unshift(notif);
     if (s.notifications.length > 200) s.notifications = s.notifications.slice(0, 200);
 
-    // If SMTP is disabled or incomplete, log helpful guidance
-    if (!smtp.enabled) {
+    const hasResend = !!(process.env.RESEND_API_KEY || '').trim();
+    if (!smtp.enabled && !hasResend) {
       logger.info(`[EmailService] Khách đăng ký nhận ưu đãi: ${subscriberEmail}. Chưa bật gửi email SMTP trong Cài đặt hệ thống.`);
       return { sent: false, reason: 'smtp_disabled', adminEmail };
     }
 
-    if (!smtp.user || !smtp.pass) {
+    if (!hasResend && (!smtp.user || !smtp.pass)) {
       logger.warn(`[EmailService] Khách đăng ký nhận ưu đãi: ${subscriberEmail}. Cần điền Email gửi và Mật khẩu ứng dụng SMTP trong Cài đặt.`);
       return { sent: false, reason: 'unconfigured_credentials', adminEmail };
     }
@@ -382,102 +384,37 @@ class EmailService {
     const baseUrl = (cfg.base || 'http://localhost:3000/').replace(/\/+$/, '');
 
     const subject = `🔔 [${restaurantName}] Khách hàng mới đăng ký nhận ưu đãi: ${subscriberEmail}`;
-
-    const text = `
-THÔNG BÁO TỪ HỆ THỐNG ${restaurantName.toUpperCase()}
---------------------------------------------------
-Khách hàng vừa đăng ký nhận ưu đãi từ trang chủ website!
-
-- Email khách hàng: ${subscriberEmail}
-- Thời gian đăng ký: ${formattedTime}
-- Địa chỉ IP: ${clientIp}
-
-Quý khách có thể truy cập Bảng quản trị để xem và quản lý danh sách:
-${baseUrl}
-
-${restaurantName} · Hotline: ${phone} · Địa chỉ: ${address}
-`.trim();
-
+    const text = `THÔNG BÁO TỪ HỆ THỐNG ${restaurantName.toUpperCase()}\nKhách hàng vừa đăng ký nhận ưu đãi: ${subscriberEmail}\nThời gian: ${formattedTime}\nIP: ${clientIp}\nTruy cập quản trị: ${baseUrl}`;
     const html = `
 <!DOCTYPE html>
 <html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Khách hàng mới đăng ký nhận ưu đãi</title>
-</head>
-<body style="margin:0;padding:24px;background-color:#f4f6f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#333333;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;box-shadow:0 4px 18px rgba(0,0,0,0.08);border:1px solid #e2e8f0;">
-    
-    <!-- Header -->
+<head><meta charset="utf-8"></head>
+<body style="margin:0;padding:24px;background-color:#f4f6f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#333333;">
+  <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e2e8f0;">
     <div style="background:linear-gradient(135deg, #1b382b 0%, #29553f 100%);padding:28px 32px;text-align:center;color:#ffffff;">
-      <h1 style="margin:0 0 6px;font-size:24px;font-weight:700;color:#e8c371;letter-spacing:0.5px;">${restaurantName}</h1>
+      <h1 style="margin:0 0 6px;font-size:24px;font-weight:700;color:#e8c371;">${escapeHtml(restaurantName)}</h1>
       <p style="margin:0;font-size:14px;opacity:0.9;">Hệ Thống Quản Lý Nhà Hàng & Đặt Bàn Trực Tuyến</p>
     </div>
-
-    <!-- Body Content -->
     <div style="padding:32px 32px 28px;">
-      <div style="display:inline-block;background:#fef3c7;color:#92400e;padding:6px 14px;border-radius:20px;font-size:13px;font-weight:600;margin-bottom:16px;">
-        🎉 Khách hàng mới đăng ký ưu đãi
-      </div>
-      <h2 style="margin:0 0 14px;color:#1b382b;font-size:20px;line-height:1.4;">
-        Có 1 khách hàng vừa gửi email đăng ký nhận ưu đãi!
-      </h2>
-      <p style="font-size:15px;line-height:1.6;color:#4b5563;margin-top:0;">
-        Hệ thống vừa ghi nhận một lượt đăng ký nhận bản tin khuyến mãi & thông tin ẩm thực mới nhất từ chân trang website:
-      </p>
-
-      <!-- Info Box -->
+      <h2 style="margin:0 0 14px;color:#1b382b;font-size:20px;">Có 1 khách hàng vừa gửi email đăng ký nhận ưu đãi!</h2>
       <div style="background:#f8faf9;border-left:4px solid #29553f;border-radius:8px;padding:18px 20px;margin:22px 0;">
-        <table style="width:100%;border-collapse:collapse;font-size:14px;">
-          <tr>
-            <td style="padding:6px 0;color:#6b7280;width:140px;font-weight:500;">📧 Email đăng ký:</td>
-            <td style="padding:6px 0;font-weight:700;color:#b45309;font-size:16px;">
-              <a href="mailto:${subscriberEmail}" style="color:#b45309;text-decoration:none;">${subscriberEmail}</a>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:6px 0;color:#6b7280;font-weight:500;">⏰ Thời gian:</td>
-            <td style="padding:6px 0;color:#1f2937;font-weight:600;">${formattedTime}</td>
-          </tr>
-          <tr>
-            <td style="padding:6px 0;color:#6b7280;font-weight:500;">🌐 Địa chỉ IP:</td>
-            <td style="padding:6px 0;color:#4b5563;">${clientIp}</td>
-          </tr>
-        </table>
+        <p style="margin:4px 0;"><strong>📧 Email đăng ký:</strong> ${escapeHtml(subscriberEmail)}</p>
+        <p style="margin:4px 0;"><strong>⏰ Thời gian:</strong> ${escapeHtml(formattedTime)}</p>
+        <p style="margin:4px 0;"><strong>🌐 Địa chỉ IP:</strong> ${escapeHtml(clientIp)}</p>
       </div>
-
-      <div style="background:#f0fdf4;border:1px dashed #86efac;border-radius:8px;padding:14px 18px;margin-bottom:24px;font-size:14px;color:#166534;line-height:1.5;">
-        💡 <strong>Mẹo chăm sóc khách hàng:</strong> Bạn có thể bấm trực tiếp vào email phía trên để gửi tặng khách voucher giảm giá, lời chào mừng hoặc thực đơn món mới hấp dẫn.
-      </div>
-
-      <!-- Action Button -->
-      <div style="text-align:center;margin:30px 0 10px;">
-        <a href="${baseUrl}" style="display:inline-block;background:#29553f;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;font-size:15px;box-shadow:0 3px 10px rgba(41,85,63,0.3);">
-          Mở Trang Quản Trị Nhà Hàng
-        </a>
+      <div style="text-align:center;margin:24px 0 10px;">
+        <a href="${escapeHtml(baseUrl)}" style="display:inline-block;background:#29553f;color:#ffffff;text-decoration:none;padding:13px 28px;border-radius:8px;font-weight:600;">Mở Trang Quản Trị Nhà Hàng</a>
       </div>
     </div>
-
-    <!-- Footer -->
-    <div style="background:#f8fafc;padding:20px 32px;text-align:center;font-size:13px;color:#94a3b8;border-top:1px solid #e2e8f0;line-height:1.6;">
-      <strong>${restaurantName}</strong><br>
-      📍 ${address} · 📞 Hotline: ${phone}<br>
-      <span style="font-size:11px;color:#cbd5e1;">Email được gửi tự động khi có khách đăng ký bản tin trên website.</span>
+    <div style="background:#f8fafc;padding:20px 32px;text-align:center;font-size:13px;color:#94a3b8;border-top:1px solid #e2e8f0;">
+      <strong>${escapeHtml(restaurantName)}</strong> · 📍 ${escapeHtml(address)} · 📞 ${escapeHtml(phone)}
     </div>
-
   </div>
 </body>
-</html>
-`.trim();
+</html>`.trim();
 
     try {
-      await this.sendMail(smtp, {
-        to: adminEmail,
-        subject,
-        text,
-        html
-      });
+      await this.sendMail(smtp, { to: adminEmail, subject, text, html });
       logger.info(`[EmailService] Đã gửi email thông báo khách đăng ký ưu đãi (${subscriberEmail}) tới ${adminEmail} thành công.`);
       return { sent: true, adminEmail };
     } catch (err) {
@@ -486,17 +423,15 @@ ${restaurantName} · Hotline: ${phone} · Địa chỉ: ${address}
     }
   }
 
-  /**
-   * Send notification to Admin when customer creates a table reservation
-   */
   async sendReservationConfirmationToCustomer(reservation) {
     if (!reservation) return { sent: false, reason: 'missing_reservation' };
     const recipient = String(reservation.email || '').trim();
     if (!recipient) return { sent: false, reason: 'missing_recipient' };
 
     const smtp = this.getSmtpConfig();
-    if (!smtp.enabled || !smtp.user || !smtp.pass) {
-      logger.warn(`[EmailService] Chưa gửi được email xác nhận đặt bàn ${reservation.id}: SMTP chưa được bật hoặc thiếu tài khoản/mật khẩu.`);
+    const hasResend = !!(process.env.RESEND_API_KEY || '').trim();
+    if (!hasResend && (!smtp.enabled || !smtp.user || !smtp.pass)) {
+      logger.warn(`[EmailService] Chưa gửi được email xác nhận đặt bàn ${reservation.id}: SMTP/API chưa cấu hình.`);
       return { sent: false, reason: 'smtp_not_configured' };
     }
 
@@ -508,7 +443,6 @@ ${restaurantName} · Hotline: ${phone} · Địa chỉ: ${address}
       id: escapeHtml(reservation.id),
       name: escapeHtml(reservation.name),
       phone: escapeHtml(reservation.phone),
-      email: escapeHtml(recipient),
       guests: escapeHtml(reservation.guests),
       date: escapeHtml(this.formatDMY(reservation.date)),
       time: escapeHtml(reservation.time),
@@ -574,8 +508,9 @@ ${restaurantName} · Hotline: ${phone} · Địa chỉ: ${address}
     const s = db.state || {};
     const cfg = s.cfg || {};
     const smtp = this.getSmtpConfig();
+    const hasResend = !!(process.env.RESEND_API_KEY || '').trim();
 
-    if (!smtp.enabled || !smtp.notifyReservation || !smtp.user || !smtp.pass) {
+    if (!hasResend && (!smtp.enabled || !smtp.notifyReservation || !smtp.user || !smtp.pass)) {
       return;
     }
 
@@ -618,8 +553,7 @@ ${restaurantName} · Hotline: ${phone} · Địa chỉ: ${address}
     <p><a href="${safeBaseUrl}" style="display:inline-block;padding:10px 20px;background:#29553f;color:#fff;text-decoration:none;border-radius:6px;">Xác nhận đặt bàn ngay</a></p>
   </div>
 </body>
-</html>
-    `.trim();
+</html>`.trim();
 
     try {
       await this.sendMail(smtp, {
@@ -634,9 +568,6 @@ ${restaurantName} · Hotline: ${phone} · Địa chỉ: ${address}
     }
   }
 
-  /**
-   * Send Password Reset OTP email to user
-   */
   async sendPasswordResetOtp(user, otp, targetEmail = '') {
     const s = db.state || {};
     const cfg = s.cfg || {};
@@ -650,50 +581,32 @@ ${restaurantName} · Hotline: ${phone} · Địa chỉ: ${address}
     const restaurantName = cfg.name || 'Hương Vị Việt';
     const nowStr = this.formatDateTime();
     const subject = `🔐 [${restaurantName}] Mã xác thực đặt lại mật khẩu: ${otp}`;
-    const text = `Xin chào ${user.name || user.u},\n\nBạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu cho tài khoản "${user.u}" trên hệ thống ${restaurantName}.\n\nMã xác thực OTP của bạn là: ${otp}\n(Mã có hiệu lực trong vòng 10 phút. Tuyệt đối không chia sẻ mã này cho bất kỳ ai)\n\nNếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua thư này hoặc thông báo cho Quản trị viên.\n\nThời gian: ${nowStr}\nTrân trọng,\n${restaurantName}`;
+    const text = `Xin chào ${user.name || user.u},\n\nMã xác thực OTP của bạn là: ${otp} (hiệu lực 10 phút).\nThời gian: ${nowStr}\nTrân trọng,\n${restaurantName}`;
     const html = `
 <!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"></head>
 <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:24px;background:#f8fafc;color:#1e293b;">
-  <div style="max-width:540px;margin:0 auto;background:#fff;border-radius:12px;padding:32px 28px;border:1px solid #e2e8f0;box-shadow:0 4px 14px rgba(0,0,0,0.05);">
-    <div style="text-align:center;margin-bottom:24px;">
-      <div style="display:inline-block;padding:12px 16px;background:#eff6ff;color:#2563eb;border-radius:50px;font-size:28px;margin-bottom:12px;">🔐</div>
-      <h2 style="color:#0f172a;margin:0 0 8px;font-size:22px;">Khôi Phục Mật Khẩu</h2>
-      <p style="color:#64748b;margin:0;font-size:14px;">Hệ thống quản lý nhà hàng <strong>${restaurantName}</strong></p>
+  <div style="max-width:540px;margin:0 auto;background:#fff;border-radius:12px;padding:32px 28px;border:1px solid #e2e8f0;">
+    <h2 style="color:#0f172a;margin:0 0 8px;text-align:center;">Khôi Phục Mật Khẩu</h2>
+    <p>Xin chào <strong>${escapeHtml(user.name || user.u)}</strong>, mã OTP của bạn là:</p>
+    <div style="text-align:center;padding:20px;background:#f1f5f9;border-radius:10px;margin:20px 0;">
+      <div style="font-size:36px;font-weight:700;letter-spacing:8px;color:#1d4ed8;font-family:monospace;">${escapeHtml(otp)}</div>
+      <div style="font-size:12px;color:#ef4444;margin-top:6px;">Mã hết hạn sau 10 phút</div>
     </div>
-    <div style="background:#f8fafc;border-left:4px solid #3b82f6;padding:14px 16px;border-radius:4px;margin-bottom:20px;font-size:14px;line-height:1.6;color:#334155;">
-      Xin chào <strong>${user.name || user.u}</strong>,<br>
-      Hệ thống nhận được yêu cầu lấy lại mật khẩu cho tài khoản <strong>${user.u}</strong>.
-    </div>
-    <div style="text-align:center;padding:24px 16px;background:#f1f5f9;border-radius:10px;margin-bottom:24px;">
-      <div style="font-size:13px;color:#64748b;margin-bottom:8px;text-transform:uppercase;letter-spacing:1px;font-weight:600;">Mã OTP xác thực của bạn</div>
-      <div style="font-size:36px;font-weight:700;letter-spacing:8px;color:#1d4ed8;font-family:monospace;margin-bottom:8px;">${otp}</div>
-      <div style="font-size:12px;color:#ef4444;font-weight:500;">⏱️ Mã này sẽ hết hạn sau 10 phút</div>
-    </div>
-    <p style="font-size:13px;color:#64748b;line-height:1.6;margin:0 0 16px;">
-      ⚠️ <em>Lưu ý:</em> Tuyệt đối không chia sẻ mã này cho bất kỳ ai kể cả nhân viên kỹ thuật. Nếu bạn không gửi yêu cầu này, vui lòng bỏ qua email hoặc thông báo cho Quản trị viên.
-    </p>
-    <div style="border-top:1px solid #f1f5f9;padding-top:16px;font-size:12px;color:#94a3b8;text-align:center;">
-      Thời gian yêu cầu: ${nowStr} • ${restaurantName}
-    </div>
+    <div style="font-size:12px;color:#94a3b8;text-align:center;">Thời gian: ${escapeHtml(nowStr)} • ${escapeHtml(restaurantName)}</div>
   </div>
 </body>
-</html>
-    `.trim();
+</html>`.trim();
 
-    if (!smtp.enabled || !smtp.user || !smtp.pass) {
-      logger.info(`[EmailService] SMTP chưa được bật, mô phỏng gửi OTP ${otp} tới email: ${recipient}`);
+    const hasResend = !!(process.env.RESEND_API_KEY || '').trim();
+    if (!hasResend && (!smtp.enabled || !smtp.user || !smtp.pass)) {
+      logger.info(`[EmailService] SMTP/API chưa được bật, mô phỏng gửi OTP ${otp} tới email: ${recipient}`);
       return { success: true, simulated: true, recipient };
     }
 
     try {
-      await this.sendMail(smtp, {
-        to: recipient,
-        subject,
-        text,
-        html
-      });
+      await this.sendMail(smtp, { to: recipient, subject, text, html });
       logger.info(`[EmailService] Đã gửi mã OTP đặt lại mật khẩu tới ${recipient}`);
       return { success: true, simulated: false, recipient };
     } catch (err) {
@@ -702,13 +615,11 @@ ${restaurantName} · Hotline: ${phone} · Địa chỉ: ${address}
     }
   }
 
-  /**
-   * Test SMTP connection and dispatch a test email to verify credentials
-   */
   async testSmtpConnection(customConfig = {}, targetEmail = '') {
     const s = db.state || {};
     const cfg = s.cfg || {};
     const current = this.getSmtpConfig();
+    const hasResend = !!(process.env.RESEND_API_KEY || '').trim();
 
     const merged = {
       ...current,
@@ -719,14 +630,10 @@ ${restaurantName} · Hotline: ${phone} · Địa chỉ: ${address}
 
     const recipient = (targetEmail || merged.adminEmail || cfg.email || merged.user || '').trim();
 
-    if (!merged.host) {
-      return { success: false, error: 'Vui lòng nhập địa chỉ máy chủ SMTP (VD: smtp.gmail.com).' };
-    }
-    if (!merged.user) {
-      return { success: false, error: 'Vui lòng nhập tài khoản email gửi (VD: nhahang@gmail.com).' };
-    }
-    if (!merged.pass) {
-      return { success: false, error: 'Vui lòng nhập Mật khẩu ứng dụng (App Password) của email gửi.' };
+    if (!hasResend) {
+      if (!merged.host) return { success: false, error: 'Vui lòng nhập địa chỉ máy chủ SMTP (VD: smtp.gmail.com).' };
+      if (!merged.user) return { success: false, error: 'Vui lòng nhập tài khoản email gửi (VD: nhahang@gmail.com).' };
+      if (!merged.pass) return { success: false, error: 'Vui lòng nhập Mật khẩu ứng dụng (App Password) của email gửi.' };
     }
     if (!recipient) {
       return { success: false, error: 'Vui lòng nhập địa chỉ email nhận thư kiểm tra.' };
@@ -734,49 +641,33 @@ ${restaurantName} · Hotline: ${phone} · Địa chỉ: ${address}
 
     const restaurantName = cfg.name || 'Hương Vị Việt';
     const nowStr = this.formatDateTime();
+    const viaLabel = hasResend ? 'Resend HTTPS API (Port 443)' : `${merged.host}:${merged.port}`;
 
-    const subject = `🧪 [${restaurantName}] Kiểm tra kết nối gửi Email SMTP thành công!`;
-    const text = `Xin chào Quản trị viên,\n\nKết nối máy chủ gửi Email (${merged.host}:${merged.port}) của bạn đã hoạt động chính xác!\nThời gian kiểm tra: ${nowStr}\n\nHệ thống hiện đã sẵn sàng tự động gửi email thông báo khi có khách đăng ký nhận ưu đãi hoặc đặt bàn.\n\nTrân trọng,\n${restaurantName}`;
+    const subject = `🧪 [${restaurantName}] Kiểm tra kết nối gửi Email thành công!`;
+    const text = `Xin chào Quản trị viên,\n\nKết nối gửi Email (${viaLabel}) đã hoạt động chính xác lúc ${nowStr}.\n\nTrân trọng,\n${restaurantName}`;
     const html = `
 <!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"></head>
 <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:24px;background:#f4f6f8;">
-  <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;padding:30px;border:1px solid #e2e8f0;box-shadow:0 4px 12px rgba(0,0,0,0.06);">
-    <div style="text-align:center;margin-bottom:20px;">
-      <span style="font-size:42px;">🎉</span>
-      <h2 style="color:#166534;margin:10px 0 6px;">Kết Nối Email SMTP Hoàn Toàn Hợp Lệ!</h2>
-      <p style="color:#6b7280;margin:0;font-size:14px;">Hệ thống nhà hàng ${restaurantName}</p>
-    </div>
-    <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:16px;margin:20px 0;font-size:14px;color:#15803d;line-height:1.6;">
-      ✅ <strong>Xin chúc mừng!</strong> Email thử nghiệm đã được gửi thành công từ máy chủ <code>${merged.host}:${merged.port}</code>.<br>
-      ⏰ Thời gian gửi: <strong>${nowStr}</strong><br>
-      📧 Tài khoản gửi: <strong>${merged.user}</strong><br>
-      📬 Hòm thư nhận: <strong>${recipient}</strong>
-    </div>
-    <p style="color:#374151;font-size:14px;line-height:1.6;">
-      Từ bây giờ, mỗi khi có khách hàng điền email vào mục <strong>"Đăng ký nhận ưu đãi"</strong> hoặc <strong>"Đặt bàn trực tuyến"</strong> trên trang chủ, hệ thống sẽ tự động gửi email thông báo chi tiết ngay lập tức về hộp thư này của bạn.
-    </p>
+  <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;padding:30px;border:1px solid #e2e8f0;">
+    <h2 style="color:#166534;margin-top:0;">🎉 Kết Nối Gửi Email Hoàn Toàn Hợp Lệ!</h2>
+    <p>Email thử nghiệm đã được gửi thành công qua <strong>${escapeHtml(viaLabel)}</strong>.</p>
+    <p>⏰ Thời gian: <strong>${escapeHtml(nowStr)}</strong><br>📬 Hòm thư nhận: <strong>${escapeHtml(recipient)}</strong></p>
   </div>
 </body>
-</html>
-    `.trim();
+</html>`.trim();
 
     try {
-      await this.sendMail(merged, {
-        to: recipient,
-        subject,
-        text,
-        html
-      });
+      await this.sendMail(merged, { to: recipient, subject, text, html });
       return {
         success: true,
-        message: `Đã gửi email thử nghiệm thành công tới ${recipient}! Vui lòng kiểm tra hộp thư đến (hoặc thư mục Spam).`
+        message: `Đã gửi email thử nghiệm thành công tới ${recipient} qua ${viaLabel}!`
       };
     } catch (err) {
       return {
         success: false,
-        error: `Lỗi kết nối SMTP: ${err.message}`
+        error: `Lỗi gửi email: ${err.message}`
       };
     }
   }
