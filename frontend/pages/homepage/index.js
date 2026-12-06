@@ -1583,6 +1583,59 @@ function renderHpEditorTabContent(tab = hpEditorTab) {
             <option value="#recruitment" label="Tuyển dụng"></option>
           </datalist>
         </div>
+        <div style="margin-top:16px;padding:16px;border:1px solid var(--bd,#e5e7eb);border-radius:12px;background:var(--box,#fff)">
+          <div style="font-weight:700;color:var(--tx,#26364d);margin-bottom:5px"><i class="fa-solid fa-utensils" style="color:#b8863b"></i> Chỉnh sửa phần “Triết lý nấu ăn”</div>
+          <div style="font-size:12px;color:var(--mut,#64748b);margin-bottom:14px">Toàn bộ nội dung trong khối Triết lý nấu ăn trên trang Giới thiệu: nhãn, tiêu đề, mô tả, câu trích dẫn, tên người chia sẻ và hình ảnh minh họa.</div>
+          ${UiKit.grid({
+            cols: 2,
+            gap: 14,
+            content: `
+              ${UiKit.input({
+                id: 'hp_ed_about_chef_badge',
+                label: 'Nhãn nhỏ (Triết lý nấu ăn)',
+                value: c.hpAboutChefBadge || 'TRIẾT LÝ NẤU ĂN',
+                placeholder: 'VD: TRIẾT LÝ NẤU ĂN',
+                icon: 'fa-solid fa-tag'
+              })}
+              ${UiKit.input({
+                id: 'hp_ed_about_chef_title',
+                label: 'Tiêu đề chính',
+                value: c.hpAboutChefTitle || 'Tâm Huyết Gửi Gắm Trong Từng Đĩa Ăn',
+                placeholder: 'Nhập tiêu đề phần triết lý',
+                icon: 'fa-solid fa-heading'
+              })}
+            `
+          })}
+          ${UiKit.textarea({
+            id: 'hp_ed_about_chef_desc',
+            label: 'Nội dung mô tả triết lý nấu ăn',
+            value: c.hpAboutChefDesc || 'Người xưa có câu "Bát ngát phong vị là bởi người đầu bếp có tâm". Tại Hương Vị Việt, mỗi món ăn từ nồi nước dùng hầm xương trên 12 tiếng đến đĩa rau ghém giòn mát đều trải qua quá trình nêm nếm nghiêm ngặt, giữ trọn vị ngọt tự nhiên không phụ thuộc mì chính hay hương liệu nhân tạo.',
+            rows: 4,
+            icon: 'fa-solid fa-align-left'
+          })}
+          ${UiKit.textarea({
+            id: 'hp_ed_about_chef_quote',
+            label: 'Câu trích dẫn trong khung nổi bật',
+            value: c.hpAboutChefQuote || '"Ẩm thực không đơn thuần là bữa ăn no, mà là phương tiện chuyên chở tình cảm, kết nối con người và lưu giữ văn hóa nguồn cội."',
+            rows: 3,
+            icon: 'fa-solid fa-quote-left'
+          })}
+          ${UiKit.input({
+            id: 'hp_ed_about_chef_author',
+            label: 'Tên/chức danh người trích dẫn',
+            value: c.hpAboutChefAuthor || ('— Bếp Trưởng Nhà Hàng ' + (c.name || 'Hương Vị Việt')),
+            placeholder: 'VD: — Bếp Trưởng Nhà Hàng Hương Vị Việt',
+            icon: 'fa-solid fa-user-tie'
+          })}
+          ${UiKit.imageUpload({
+            id: 'hp_ed_about_chef_img',
+            label: 'Hình ảnh minh họa Triết lý nấu ăn',
+            value: c.hpAboutChefImg || '',
+            previewId: 'hp_ed_about_chef_img_prv',
+            fileId: 'hp_ed_about_chef_img_f',
+            hint: 'Tải ảnh đầu bếp, món ăn hoặc khu vực bếp. Để trống nếu không muốn hiển thị ảnh.'
+          })}
+        </div>
       `
     });
   }
@@ -4845,6 +4898,12 @@ function hpAboutUsView(isStaffPreview = false) {
   const hpCopy = S.cfg.hpCopyright || ('© 2025 ' + restName + '. All rights reserved.');
   
   const restNameDisplay = (hpLang === 'en') ? (S.cfg.name && S.cfg.name !== 'Nhà hàng Demo' && S.cfg.name !== 'Hương Vị Việt' ? S.cfg.name : hpT('restName', 'Huong Vi Viet')) : restName;
+  const hpAboutChefBadge = hpLang === 'en' ? hpT('chefBadge', 'CULINARY PHILOSOPHY') : (S.cfg.hpAboutChefBadge || hpT('chefBadge', 'TRIẾT LÝ NẤU ĂN'));
+  const hpAboutChefTitle = hpLang === 'en' ? hpT('chefTitle', 'Heart & Soul Poured into Every Dish') : (S.cfg.hpAboutChefTitle || hpT('chefTitle', 'Tâm Huyết Gửi Gắm Trong Từng Đĩa Ăn'));
+  const hpAboutChefDesc = hpLang === 'en' ? hpT('chefDesc', 'There is an ancient saying: "Exquisite flavor comes from a devoted chef". At Huong Vi Viet, every dish is carefully prepared to preserve its natural flavor.') : (S.cfg.hpAboutChefDesc || hpT('chefDesc', 'Người xưa có câu "Bát ngát phong vị là bởi người đầu bếp có tâm". Tại ' + restNameDisplay + ', mỗi món ăn được chế biến cẩn thận để giữ trọn hương vị tự nhiên.'));
+  const hpAboutChefQuote = hpLang === 'en' ? hpT('chefQuote', '"Cuisine is not merely about feeding the appetite; it is a vessel of love, connecting souls and preserving cultural roots."') : (S.cfg.hpAboutChefQuote || hpT('chefQuote', '"Ẩm thực không đơn thuần là bữa ăn no, mà là phương tiện chuyên chở tình cảm, kết nối con người và lưu giữ văn hóa nguồn cội."'));
+  const hpAboutChefAuthor = hpLang === 'en' ? hpT('chefAuthor', '— Executive Chef of Huong Vi Viet') : (S.cfg.hpAboutChefAuthor || hpT('chefAuthor', '— Bếp Trưởng Nhà Hàng ' + restNameDisplay));
+  const hpAboutChefImg = S.cfg.hpAboutChefImg || '';
   const sloganDisplay = (hpLang === 'en') ? hpT('slogan', 'Vietnamese Culinary Essence') : slogan;
   const addrDisplay = hpEnNoTone(addr);
   const hpCopyDisplay = hpEnNoTone(hpCopy);
@@ -5057,16 +5116,18 @@ function hpAboutUsView(isStaffPreview = false) {
     <section class="hp-aboutpage-chef-sec">
       <div class="hp-aboutpage-chef-grid">
         <div class="hp-aboutpage-chef-info">
-          <div class="hp-badge-gold"><i class="fa-solid fa-utensils"></i> ${hpT('chefBadge', 'TRIẾT LÝ NẤU ĂN')}</div>
-          <h2 style="font-family:var(--hp-font-serif);font-size:32px;color:#182d24;margin:12px 0 16px;line-height:1.3">${hpT('chefTitle', 'Tâm Huyết Gửi Gắm Trong Từng Đĩa Ăn')}</h2>
-          <p style="font-size:15.5px;line-height:1.8;color:#4a4034;text-align:justify">${hpT('chefDesc', 'Người xưa có câu "Bát ngát phong vị là bởi người đầu bếp có tâm". Tại ' + esc(restNameDisplay) + ', mỗi món ăn từ nồi nước dùng hầm xương trên 12 tiếng đến đĩa rau ghém giòn mát đều trải qua quá trình nêm nếm nghiêm ngặt, giữ trọn vị ngọt tự nhiên không phụ thuộc mì chính hay hương liệu nhân tạo.')}</p>
+          <div class="hp-badge-gold"><i class="fa-solid fa-utensils"></i> ${esc(hpAboutChefBadge)}</div>
+          <h2 style="font-family:var(--hp-font-serif);font-size:32px;color:#182d24;margin:12px 0 16px;line-height:1.3">${esc(hpAboutChefTitle)}</h2>
+          <p style="font-size:15.5px;line-height:1.8;color:#4a4034;text-align:justify">${esc(hpAboutChefDesc)}</p>
           <div class="hp-aboutpage-chef-quote">
-            <p id="hp-chef-quote-text" data-full-text="${esc(hpT('chefQuote', '"Ẩm thực không đơn thuần là bữa ăn no, mà là phương tiện chuyên chở tình cảm, kết nối con người và lưu giữ văn hóa nguồn cội."'))}">${esc(hpT('chefQuote', '"Ẩm thực không đơn thuần là bữa ăn no, mà là phương tiện chuyên chở tình cảm, kết nối con người và lưu giữ văn hóa nguồn cội."'))}</p>
-            <span class="hp-chef-quote-author">${hpT('chefAuthor', '— Bếp Trưởng Nhà Hàng ' + esc(restNameDisplay))}</span>
+            <p id="hp-chef-quote-text" data-full-text="${esc(hpAboutChefQuote)}">${esc(hpAboutChefQuote)}</p>
+            <span class="hp-chef-quote-author">${esc(hpAboutChefAuthor)}</span>
           </div>
         </div>
-        <div>
-          <div class="hp-image-empty" style="min-height:220px;display:flex;align-items:center;justify-content:center;background:#f3f4f6;color:#9ca3af;border-radius:12px"><i class="fa-regular fa-image"></i></div>
+        <div class="hp-aboutpage-chef-media">
+          ${hpAboutChefImg
+            ? `<img src="${imgSrc(hpAboutChefImg)}" alt="${esc(hpAboutChefTitle)}" class="hp-aboutpage-chef-img">`
+            : `<div class="hp-image-empty hp-aboutpage-chef-img" style="min-height:220px;display:flex;align-items:center;justify-content:center;background:#f3f4f6;color:#9ca3af;border-radius:12px"><i class="fa-regular fa-image"></i></div>`}
         </div>
       </div>
     </section>

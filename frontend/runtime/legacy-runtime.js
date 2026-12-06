@@ -8976,6 +8976,12 @@ function saveHpEditor() {
   if (v('hp_ed_about_page_hero_badge') !== null) S.cfg.hpAboutPageHeroBadge = v('hp_ed_about_page_hero_badge');
   if (v('hp_ed_about_page_hero_title') !== null) S.cfg.hpAboutPageHeroTitle = v('hp_ed_about_page_hero_title');
   if (v('hp_ed_about_page_hero_desc') !== null) S.cfg.hpAboutPageHeroDesc = v('hp_ed_about_page_hero_desc');
+  if (v('hp_ed_about_chef_badge') !== null) S.cfg.hpAboutChefBadge = v('hp_ed_about_chef_badge');
+  if (v('hp_ed_about_chef_title') !== null) S.cfg.hpAboutChefTitle = v('hp_ed_about_chef_title');
+  if (v('hp_ed_about_chef_desc') !== null) S.cfg.hpAboutChefDesc = v('hp_ed_about_chef_desc');
+  if (v('hp_ed_about_chef_quote') !== null) S.cfg.hpAboutChefQuote = v('hp_ed_about_chef_quote');
+  if (v('hp_ed_about_chef_author') !== null) S.cfg.hpAboutChefAuthor = v('hp_ed_about_chef_author');
+  if (v('hp_ed_about_chef_img') !== null) S.cfg.hpAboutChefImg = v('hp_ed_about_chef_img');
   if (v('hp_ed_about_badge') !== null) S.cfg.hpAboutBadge = v('hp_ed_about_badge');
   if (v('hp_ed_about_btn') !== null) S.cfg.hpAboutBtnText = v('hp_ed_about_btn');
   if (v('hp_ed_about_hero_btn1_text') !== null) S.cfg.hpAboutHeroBtn1Text = v('hp_ed_about_hero_btn1_text') || 'Đặt bàn';

@@ -202,6 +202,24 @@ for (const id of [
 ]) {
   assert.ok(aboutEditorHtml.includes(`id=\"${id}\"`), `About editor is missing ${id}`);
 }
+// The About editor must expose every field in the Cooking Philosophy section.
+for (const id of [
+  'hp_ed_about_chef_badge',
+  'hp_ed_about_chef_title',
+  'hp_ed_about_chef_desc',
+  'hp_ed_about_chef_quote',
+  'hp_ed_about_chef_author',
+  'hp_ed_about_chef_img'
+]) {
+  assert.ok(aboutEditorHtml.includes(`id=\"${id}\"`), `About editor is missing Cooking Philosophy field ${id}`);
+}
+assert.ok(aboutEditorHtml.includes('Chỉnh sửa phần “Triết lý nấu ăn”'));
+for (const [field, configKey] of [
+  ['badge', 'Badge'], ['title', 'Title'], ['desc', 'Desc'],
+  ['quote', 'Quote'], ['author', 'Author'], ['img', 'Img']
+]) {
+  assert.ok(runtimeSource.includes(`S.cfg.hpAboutChef${configKey} = v('hp_ed_about_chef_${field}')`), `Save handler is missing Cooking Philosophy ${field}`);
+}
 assert.ok(runtimeSource.includes("S.cfg.hpAboutPageHeroBadge = v('hp_ed_about_page_hero_badge')"));
 assert.ok(runtimeSource.includes("S.cfg.hpAboutPageHeroTitle = v('hp_ed_about_page_hero_title')"));
 assert.ok(runtimeSource.includes("S.cfg.hpAboutPageHeroDesc = v('hp_ed_about_page_hero_desc')"));
@@ -230,6 +248,19 @@ const aboutPageHeroCustomOutput = vm.runInContext('hpAboutUsView(false)', app.co
 assert.ok(aboutPageHeroCustomOutput.includes('CÂU CHUYỆN CỦA CHÚNG TÔI'), 'Custom About subpage badge should render');
 assert.ok(aboutPageHeroCustomOutput.includes('Hương Vị Việt – Di sản ẩm thực'), 'Custom About subpage title should render');
 assert.ok(aboutPageHeroCustomOutput.includes('Không gian ấm cúng và hương vị truyền thống.'), 'Custom About subpage description should render');
+vm.runInContext(`
+  S.cfg.hpAboutChefBadge = 'BẾP TÂM HUYẾT';
+  S.cfg.hpAboutChefTitle = 'Mỗi món ăn là một câu chuyện';
+  S.cfg.hpAboutChefDesc = 'Chúng tôi chăm chút từng nguyên liệu và từng công đoạn chế biến.';
+  S.cfg.hpAboutChefQuote = 'Nấu ăn bằng cả trái tim.';
+  S.cfg.hpAboutChefAuthor = '— Bếp trưởng';
+  S.cfg.hpAboutChefImg = 'https://example.com/chef.jpg';
+`, app.context);
+const chefPhilosophyOutput = vm.runInContext('hpAboutUsView(false)', app.context);
+for (const content of ['BẾP TÂM HUYẾT', 'Mỗi món ăn là một câu chuyện', 'Chúng tôi chăm chút từng nguyên liệu', 'Nấu ăn bằng cả trái tim.', '— Bếp trưởng', 'https://example.com/chef.jpg']) {
+  assert.ok(chefPhilosophyOutput.includes(content), `Custom Cooking Philosophy content should render: ${content}`);
+}
+assert.ok(chefPhilosophyOutput.includes('hp-aboutpage-chef-img'), 'Cooking Philosophy image should use its responsive image class');
 assert.strictEqual(vm.runInContext("hpSafeBannerLink('javascript:alert(1)')", app.context), '');
 vm.runInContext("hpSubPage='about'; hpNavTo('#about');", app.context);
 assert.strictEqual(vm.runInContext('hpSubPage', app.context), 'home', 'The #about suggestion should navigate back to the homepage About section');
