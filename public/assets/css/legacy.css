@@ -1031,3 +1031,16 @@ input, textarea, select, [contenteditable], .uikit-input, .form_control, .form-c
   cursor: text !important;
 }
 
+
+/* Ngăn trình duyệt di động tự động phóng to khi nhập liệu ở bất kỳ textbox nào */
+@media (max-width: 768px) {
+  input,
+  textarea,
+  select,
+  .hp-input,
+  .hp-select,
+  .hp-textarea,
+  #booking-chatbot-input {
+    font-size: 16px !important;
+  }
+}

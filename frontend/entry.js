@@ -11,3 +11,25 @@ async function boot(){document.head.insertAdjacentHTML('beforeend','<style>.sbad
 
 hpCheckHashRoute();
 boot();
+
+
+/* Đồng bộ Favicon & Title theo cấu hình nhà hàng */
+(function syncBrandFaviconAndTitle() {
+  const apply = () => {
+    if (typeof S === 'undefined' || !S.cfg) return;
+    if (S.cfg.name && document.title !== S.cfg.name) {
+      document.title = S.cfg.name;
+    }
+    if (S.cfg.logo) {
+      let link = document.querySelector("link[rel~='icon']");
+      if (!link) {
+        link = document.createElement('link');
+        link.rel = 'icon';
+        document.head.appendChild(link);
+      }
+      if (link.href !== S.cfg.logo) link.href = S.cfg.logo;
+    }
+  };
+  apply();
+  setInterval(apply, 1500);
+})();
