@@ -67,7 +67,8 @@ function getCachedAsset(fullPath, stat) {
     deflateBuffer,
     etag,
     contentType,
-    isHtml: ext === '.html'
+    isHtml: ext === '.html',
+    isCode: ext === '.html' || ext === '.js' || ext === '.css'
   };
 
   // Only cache files smaller than 10MB in RAM
@@ -127,7 +128,7 @@ function serveStatic(req, res, pathname) {
     return true;
   }
 
-  const cacheControl = asset.isHtml
+  const cacheControl = asset.isCode
     ? 'no-cache, must-revalidate'
     : 'public, max-age=86400, immutable';
 
