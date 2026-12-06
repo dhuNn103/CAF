@@ -4548,9 +4548,9 @@ function hpRenderSharedFooter() {
           <div class="hp-footer-col">
             <div class="hp-footer-title">${hpT('footerContact', 'Thông tin liên hệ')}</div>
             <ul class="hp-footer-contact-list">
-              <li><i class="fa-solid fa-location-dot"></i> <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none">${esc(address)}</a></li>
-              <li><i class="fa-solid fa-phone"></i> <a href="tel:${esc(phone.replace(/[^0-9+]/g, ''))}" style="color:inherit;text-decoration:none">${esc(phone)}</a></li>
-              <li><i class="fa-solid fa-envelope"></i> <a href="mailto:${esc(email)}" style="color:inherit;text-decoration:none">${esc(email)}</a></li>
+              <li><i class="fa-solid fa-location-dot"></i> <span>${esc(address)}</span></li>
+              <li><i class="fa-solid fa-phone"></i> <span>${esc(phone)}</span></li>
+              <li><i class="fa-solid fa-envelope"></i> <span>${esc(email)}</span></li>
               <li><i class="fa-solid fa-clock"></i> <span>${esc(openTime)} – ${esc(closeTime)} (${hpT('footerAllDays', 'Tất cả các ngày')})</span></li>
             </ul>
           </div>
@@ -4832,9 +4832,9 @@ function hpFullMenuView(isStaffPreview = false) {
           <div class="hp-footer-col">
             <div class="hp-footer-title">${hpT('footerContact', 'Thông tin liên hệ')}</div>
             <ul class="hp-footer-contact-list">
-              <li><i class="fa-solid fa-location-dot"></i> <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none">${esc(address)}</a></li>
-              <li><i class="fa-solid fa-phone"></i> <a href="tel:${esc(phone.replace(/[^0-9+]/g, ''))}" style="color:inherit;text-decoration:none">${esc(phone)}</a></li>
-              <li><i class="fa-solid fa-envelope"></i> <a href="mailto:${esc(email)}" style="color:inherit;text-decoration:none">${esc(email)}</a></li>
+              <li><i class="fa-solid fa-location-dot"></i> <span>${esc(address)}</span></li>
+              <li><i class="fa-solid fa-phone"></i> <span>${esc(phone)}</span></li>
+              <li><i class="fa-solid fa-envelope"></i> <span>${esc(email)}</span></li>
               <li><i class="fa-solid fa-clock"></i> <span>${esc(openTime)} – ${esc(closeTime)} (${hpT('footerAllDays', 'Tất cả các ngày')})</span></li>
             </ul>
           </div>
@@ -5212,9 +5212,9 @@ function hpAboutUsView(isStaffPreview = false) {
           <div class="hp-footer-col">
             <div class="hp-footer-title">${hpT('footerContact', 'Thông tin liên hệ')}</div>
             <ul class="hp-footer-contact-list">
-              <li><i class="fa-solid fa-location-dot"></i> <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none">${esc(address)}</a></li>
-              <li><i class="fa-solid fa-phone"></i> <a href="tel:${esc(phone.replace(/[^0-9+]/g, ''))}" style="color:inherit;text-decoration:none">${esc(phone)}</a></li>
-              <li><i class="fa-solid fa-envelope"></i> <a href="mailto:${esc(email)}" style="color:inherit;text-decoration:none">${esc(email)}</a></li>
+              <li><i class="fa-solid fa-location-dot"></i> <span>${esc(address)}</span></li>
+              <li><i class="fa-solid fa-phone"></i> <span>${esc(phone)}</span></li>
+              <li><i class="fa-solid fa-envelope"></i> <span>${esc(email)}</span></li>
               <li><i class="fa-solid fa-clock"></i> <span>${esc(openTime)} – ${esc(closeTime)} (${hpT('footerAllDays', 'Tất cả các ngày')})</span></li>
             </ul>
           </div>
@@ -6939,9 +6939,9 @@ function homeView(isStaffPreview = false){
           <div class="hp-footer-col">
             <div class="hp-footer-title">${hpT('footerContact', 'Thông tin liên hệ')}</div>
             <ul class="hp-footer-contact-list">
-              <li><i class="fa-solid fa-location-dot"></i> <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none">${esc(address)}</a></li>
-              <li><i class="fa-solid fa-phone"></i> <a href="tel:${esc(phone.replace(/[^0-9+]/g, ''))}" style="color:inherit;text-decoration:none">${esc(phone)}</a></li>
-              <li><i class="fa-solid fa-envelope"></i> <a href="mailto:${esc(email)}" style="color:inherit;text-decoration:none">${esc(email)}</a></li>
+              <li><i class="fa-solid fa-location-dot"></i> <span>${esc(address)}</span></li>
+              <li><i class="fa-solid fa-phone"></i> <span>${esc(phone)}</span></li>
+              <li><i class="fa-solid fa-envelope"></i> <span>${esc(email)}</span></li>
               <li><i class="fa-solid fa-clock"></i> <span>${esc(openTime)} – ${esc(closeTime)} (${hpT('footerAllDays', 'Tất cả các ngày')})</span></li>
             </ul>
           </div>
